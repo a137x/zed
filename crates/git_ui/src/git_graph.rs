@@ -1,3 +1,7 @@
+mod commit_hover;
+mod lanes;
+mod sidebar;
+
 pub use crate::commit_context_menu::{CopyCommitSha, CopyCommitTag, OpenCommitView};
 use crate::{
     commit_context_menu::{
@@ -39,6 +43,7 @@ use project::{
     },
 };
 use settings::{GitDateStyle, RegisterSetting, Settings};
+pub use sidebar::SidebarGraph;
 use smallvec::{SmallVec, smallvec};
 use std::{
     cell::Cell,
@@ -5148,6 +5153,9 @@ mod persistence {
             LogSource::Branch(_) => LOG_SOURCE_BRANCH,
             LogSource::Sha(_) => LOG_SOURCE_SHA,
             LogSource::Path(_) => LOG_SOURCE_PATH,
+            // Only the Source Control panel's graph filters by several refs, and that graph
+            // is never a saved item, so restoring such a state as All loses nothing.
+            LogSource::Refs(_) => LOG_SOURCE_ALL,
         }
     }
 
@@ -5157,6 +5165,7 @@ mod persistence {
             LogSource::Branch(branch) => Some(branch.to_string()),
             LogSource::Sha(oid) => Some(oid.to_string()),
             LogSource::Path(path) => Some(path.as_unix_str().to_string()),
+            LogSource::Refs(_) => None,
         }
     }
 

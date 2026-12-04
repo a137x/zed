@@ -1085,6 +1085,32 @@
     // Default width of the collaboration panel.
     "default_width": 240,
   },
+  "code_git_panel": {
+    // Whether to show the Code Git Panel button in the status bar.
+    "button": true,
+    // Where to dock the Code Git Panel. Can be 'left' or 'right'.
+    "dock": "left",
+    // Whether the Code Git Panel should open on startup.
+    //
+    // Default: false
+    "starts_open": false,
+    // Default width of the Code Git Panel.
+    "default_width": 360,
+    // Style of the status indicator in the Code Git Panel.
+    //
+    // Choices: label_color, icon
+    // Default: label_color
+    "status_style": "label_color",
+    // How to sort entries in the Code Git Panel.
+    //
+    // Choices: path, name, status
+    // Default: path
+    "sort_by": "path",
+    // Whether to show entries with tree or flat view in the panel.
+    //
+    // Default: false
+    "tree_view": false,
+  },
   "git_graph": {
     // Show "absolute" or "relative" dates in graph rows.
     "date_style": "absolute",

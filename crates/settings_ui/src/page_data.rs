@@ -6941,6 +6941,154 @@ fn panels_page() -> SettingsPage {
         ]
     }
 
+    fn code_git_panel_section() -> [SettingsPageItem; 8] {
+        [
+            SettingsPageItem::SectionHeader("Code Git Panel"),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Code Git Panel Button",
+                description: "Show the Code Git Panel button in the status bar.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.button"),
+                    pick: |settings_content| {
+                        settings_content.code_git_panel.as_ref()?.button.as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .code_git_panel
+                            .get_or_insert_default()
+                            .button = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Code Git Panel Dock",
+                description: "Where to dock the Code Git Panel.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.dock"),
+                    pick: |settings_content| {
+                        settings_content.code_git_panel.as_ref()?.dock.as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content.code_git_panel.get_or_insert_default().dock = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Starts Open",
+                description: "Whether the Code Git Panel should open on startup.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.starts_open"),
+                    pick: |settings_content| {
+                        settings_content
+                            .code_git_panel
+                            .as_ref()?
+                            .starts_open
+                            .as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .code_git_panel
+                            .get_or_insert_default()
+                            .starts_open = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Code Git Panel Default Width",
+                description: "Default width of the Code Git Panel in pixels.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.default_width"),
+                    pick: |settings_content| {
+                        settings_content
+                            .code_git_panel
+                            .as_ref()?
+                            .default_width
+                            .as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .code_git_panel
+                            .get_or_insert_default()
+                            .default_width = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Code Git Panel Status Style",
+                description: "How entry statuses are displayed.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.status_style"),
+                    pick: |settings_content| {
+                        settings_content
+                            .code_git_panel
+                            .as_ref()?
+                            .status_style
+                            .as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .code_git_panel
+                            .get_or_insert_default()
+                            .status_style = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Sort By",
+                description: "How to sort entries in the Code Git Panel.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.sort_by"),
+                    pick: |settings_content| {
+                        settings_content.code_git_panel.as_ref()?.sort_by.as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .code_git_panel
+                            .get_or_insert_default()
+                            .sort_by = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Tree View",
+                description: "Enable to show entries in tree view list, disable to show in flat view list.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("code_git_panel.tree_view"),
+                    pick: |settings_content| {
+                        settings_content.code_git_panel.as_ref()?.tree_view.as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .code_git_panel
+                            .get_or_insert_default()
+                            .tree_view = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+        ]
+    }
+
     fn debugger_panel_section() -> [SettingsPageItem; 4] {
         [
             SettingsPageItem::SectionHeader("Debugger Panel"),
@@ -7215,6 +7363,7 @@ fn panels_page() -> SettingsPage {
             terminal_panel_section(),
             outline_panel_section(),
             git_panel_section(),
+            code_git_panel_section(),
             debugger_panel_section(),
             collaboration_panel_section(),
             agent_panel_section(),

@@ -198,6 +198,7 @@ pub struct SettingsContent {
 
     pub call_hierarchy: Option<CallHierarchySettingsContent>,
 
+    pub code_git_panel: Option<CodeGitPanelSettingsContent>,
     pub git_panel: Option<GitPanelSettingsContent>,
     pub git_graph: Option<GitGraphSettingsContent>,
 
@@ -406,7 +407,7 @@ impl SettingsContent {
 fallible_options::flattened_deserialize!(SettingsContent {
     sections: { project, theme, extension, workspace, editor, remote },
     options: {
-        call_hierarchy, command_palette, file_finder, git_panel, git_graph, tabs, tab_bar, tab_switcher, status_bar, preview_tabs, agent,
+        call_hierarchy, code_git_panel, command_palette, file_finder, git_panel, git_graph, tabs, tab_bar, tab_switcher, status_bar, preview_tabs, agent,
         agent_servers, audio, auto_update, base_keymap, collaboration_panel, debugger, diagnostics,
         git,
         global_lsp_settings, image_viewer, markdown_preview, repl, helix_mode, hide_mouse,
@@ -739,6 +740,39 @@ pub struct CallSettingsContent {
 
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug)]
+pub struct CodeGitPanelSettingsContent {
+    /// Whether to show the Code Git Panel button in the status bar.
+    ///
+    /// Default: true
+    pub button: Option<bool>,
+    /// Where to dock the Code Git Panel.
+    ///
+    /// Default: left
+    pub dock: Option<DockPosition>,
+    /// Whether the Code Git Panel should open on startup.
+    ///
+    /// Default: false
+    pub starts_open: Option<bool>,
+    /// Default width of the Code Git Panel in pixels.
+    ///
+    /// Default: 360
+    pub default_width: Option<PixelSetting>,
+    /// How entry statuses are displayed.
+    ///
+    /// Default: label_color
+    pub status_style: Option<StatusStyle>,
+    /// How to sort entries in the Code Git Panel.
+    ///
+    /// Default: path
+    pub sort_by: Option<CodeGitPanelSortBy>,
+    /// Whether to show entries with tree or flat view in the panel.
+    ///
+    /// Default: false
+    pub tree_view: Option<bool>,
+}
+
+#[with_fallible_options]
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug)]
 pub struct GitPanelSettingsContent {
     /// Whether to show relative or absolute dates in commit history.
     ///
@@ -910,6 +944,28 @@ pub enum GitPanelSortBy {
     #[default]
     Path,
     Name,
+}
+
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    MergeFrom,
+    PartialEq,
+    Eq,
+    strum::VariantArray,
+    strum::VariantNames,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeGitPanelSortBy {
+    #[default]
+    Path,
+    Name,
+    Status,
 }
 
 #[derive(

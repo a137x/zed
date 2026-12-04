@@ -719,6 +719,8 @@ pub enum LogSource {
     #[default]
     All,
     Branch(SharedString),
+    /// Full ref names or commit SHAs, e.g. `refs/heads/main` and `refs/tags/v1`.
+    Refs(Vec<SharedString>),
     Sha(Oid),
     Path(RepoPath),
 }
@@ -734,6 +736,11 @@ impl LogSource {
                 Cow::Borrowed("HEAD"),
             ],
             LogSource::Branch(branch) => vec![Cow::Borrowed(branch.as_str())],
+            LogSource::Refs(refs) if refs.is_empty() => LogSource::All.get_args(),
+            LogSource::Refs(refs) => refs
+                .iter()
+                .map(|ref_name| Cow::Borrowed(ref_name.as_ref()))
+                .collect(),
             LogSource::Sha(oid) => vec![Cow::Owned(oid.to_string())],
             LogSource::Path(path) => vec![
                 Cow::Borrowed("--follow"),

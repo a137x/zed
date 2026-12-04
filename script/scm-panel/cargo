@@ -1,0 +1,26 @@
+#!/bin/bash
+# Cargo with this fork's fixed build settings. The Rust version comes from
+# rust-toolchain.toml. Refuses to start, and stops, when the disk is nearly full.
+#
+# Usage: script/scm-panel/cargo <cargo arguments...>
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
+TOOLCHAIN="$(/usr/bin/awk -F'"' '/^[[:space:]]*channel[[:space:]]*=/{print $2; exit}' "$ROOT/rust-toolchain.toml")"
+
+if [ -z "$TOOLCHAIN" ]; then
+    echo "error: no channel in $ROOT/rust-toolchain.toml" >&2
+    exit 1
+fi
+if [ "$#" -eq 0 ]; then
+    echo "usage: $0 <cargo arguments...>" >&2
+    exit 2
+fi
+
+cd "$ROOT"
+export RUSTUP_TOOLCHAIN="$TOOLCHAIN" CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=0 CARGO_TERM_PROGRESS_WHEN=never
+free() { df -k . | tail -1 | awk '{print int($4/1048576)}'; }
+[ "$(free)" -ge 6 ] || { echo "cargo: only $(free) GB free" >&2; exit 1; }
+nice -n 10 cargo "$@" & pid=$!
+while kill -0 $pid 2>/dev/null; do [ "$(free)" -ge 5 ] || { echo "cargo: STOPPED, disk nearly full" >&2; kill -INT $pid; }; sleep 3; done
+wait $pid

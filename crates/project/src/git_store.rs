@@ -1294,6 +1294,22 @@ impl GitStore {
         cx.emit(GitStoreEvent::GlobalConfigurationUpdated);
     }
 
+    /// Rescans one repository's git state, leaving every other repository alone.
+    pub fn rescan_repository(&mut self, id: RepositoryId, cx: &mut Context<Self>) {
+        let GitStoreState::Local { downstream, .. } = &self.state else {
+            return;
+        };
+        let Some(repository) = self.repositories.get(&id).cloned() else {
+            return;
+        };
+        let updates_tx = downstream
+            .as_ref()
+            .map(|downstream| downstream.updates_tx.clone());
+        repository.update(cx, |repository, cx| {
+            repository.schedule_scan(updates_tx, cx);
+        });
+    }
+
     fn set_active_repo_id(&mut self, repo_id: RepositoryId, cx: &mut Context<Self>) {
         if self.active_repo_id != Some(repo_id) {
             self.active_repo_id = Some(repo_id);
@@ -7047,6 +7063,72 @@ impl Repository {
         self.send_keyed_job(description, None, status, job)
     }
 
+    /// Runs a git command as a queued repository job, so it cannot overlap
+    /// another job's git process, and returns its standard output.
+    ///
+    /// The command gets the project's environment and the same protections the
+    /// backend applies to its own commands: fsmonitor is disabled, and for an
+    /// untrusted repository hooks are skipped and ssh does not use a configured
+    /// command.
+    pub fn run_git_command(
+        &mut self,
+        description: &'static str,
+        arguments: Vec<String>,
+    ) -> oneshot::Receiver<Result<String>> {
+        let working_directory = self.work_directory_abs_path.clone();
+        self.send_job(
+            description,
+            Some(description.into()),
+            move |git_repo, _cx| async move {
+                let RepositoryState::Local(LocalRepositoryState {
+                    backend,
+                    environment,
+                    ..
+                }) = git_repo
+                else {
+                    bail!("This action is only available for local repositories.");
+                };
+
+                let git_binary_path = backend
+                    .git_binary_path()
+                    .context("git not found on $PATH")?;
+                let mut command = util::command::new_command(&git_binary_path);
+                command.current_dir(working_directory.as_ref());
+                command.kill_on_drop(true);
+                command.args(["-c", "core.fsmonitor=false"]);
+                if !backend.is_trusted() {
+                    command.args(["-c", "core.hooksPath=/dev/null"]);
+                    command.args(["-c", "core.sshCommand=ssh"]);
+                }
+                command.envs(environment.iter());
+                // Set after the project environment so it cannot re-enable prompts.
+                command.env("GIT_TERMINAL_PROMPT", "0");
+                command.env_remove("GIT_ASKPASS");
+                command.env_remove("SSH_ASKPASS");
+                command.args(&arguments);
+
+                let output = command
+                    .output()
+                    .await
+                    .with_context(|| format!("failed to run git {}", arguments.join(" ")))?;
+                let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                if output.status.success() {
+                    return Ok(stdout);
+                }
+                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                let message = match (stdout.is_empty(), stderr.is_empty()) {
+                    (true, true) => {
+                        format!("git {} exited with {}", arguments.join(" "), output.status)
+                    }
+                    (false, true) => stdout,
+                    (true, false) => stderr,
+                    (false, false) => format!("{stderr}\n{stdout}"),
+                };
+                Err(anyhow!(message))
+            },
+        )
+    }
+
     fn send_keyed_job<F, Fut, R>(
         &mut self,
         description: &'static str,
@@ -11583,6 +11665,14 @@ fn log_source_to_proto(log_source: &LogSource) -> proto::GitLogSource {
         source: Some(match log_source {
             LogSource::All => proto::git_log_source::Source::All(proto::GitLogSourceAll {}),
             LogSource::Branch(branch) => proto::git_log_source::Source::Branch(branch.to_string()),
+            // The protobuf has no repeated ref field; ref names cannot contain newlines,
+            // so the joined list round-trips through the branch field unchanged.
+            LogSource::Refs(refs) => proto::git_log_source::Source::Branch(
+                refs.iter()
+                    .map(|ref_name| ref_name.as_ref())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
             LogSource::Sha(sha) => proto::git_log_source::Source::Sha(sha.to_string()),
             LogSource::Path(path) => {
                 proto::git_log_source::Source::Path(path.as_unix_str().to_owned())
@@ -11597,6 +11687,9 @@ fn log_source_from_proto(log_source: proto::GitLogSource) -> Result<LogSource> {
         .context("git log source is missing source")?
     {
         proto::git_log_source::Source::All(_) => Ok(LogSource::All),
+        proto::git_log_source::Source::Branch(branch) if branch.contains('\n') => Ok(
+            LogSource::Refs(branch.split('\n').map(SharedString::from).collect()),
+        ),
         proto::git_log_source::Source::Branch(branch) => Ok(LogSource::Branch(branch.into())),
         proto::git_log_source::Source::Sha(sha) => Ok(LogSource::Sha(Oid::from_str(&sha)?)),
         proto::git_log_source::Source::Path(path) => {

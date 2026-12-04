@@ -1,0 +1,205 @@
+#!/bin/bash
+# Move the Source Control panel to a newer Zed release.
+#
+# Usage:
+#   script/scm-panel/update [release-tag] [--continue] [--push]
+#
+# Without a release-tag, the newest v* release tag (including -pre) of
+# zed-industries/zed is used. The current branch must be named panel-<tag>;
+# the commits after that tag are the panel commits. A branch name such as main
+# may be given instead of a tag, for a trial update.
+set -euo pipefail
+
+UPSTREAM_URL="https://github.com/zed-industries/zed.git"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
+UPDATE="$ROOT/script/scm-panel/update"
+cd "$ROOT"
+
+usage() {
+    echo "usage: $0 [release-tag] [--continue] [--push]" >&2
+    echo "  no release-tag: use the newest v* release tag of zed-industries/zed" >&2
+    echo "  --continue:    resume after 'git cherry-pick --continue'" >&2
+    echo "  --push:        push the new branch to the fork remote (never forced)" >&2
+}
+
+TAG=""
+EXPLICIT_TAG=0
+CONTINUE=0
+PUSH=0
+for argument in "$@"; do
+    case "$argument" in
+        --continue) CONTINUE=1 ;;
+        --push) PUSH=1 ;;
+        -h|--help) usage; exit 0 ;;
+        -*) echo "error: unknown option: $argument" >&2; usage; exit 2 ;;
+        *)
+            if [ -n "$TAG" ]; then
+                echo "error: only one release tag can be given" >&2
+                exit 2
+            fi
+            TAG="$argument"
+            EXPLICIT_TAG=1
+            ;;
+    esac
+done
+
+if [ "$CONTINUE" -eq 1 ] && [ "$EXPLICIT_TAG" -eq 1 ]; then
+    echo "error: --continue does not take a release tag" >&2
+    exit 2
+fi
+
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+case "$BRANCH" in
+    panel-*) OLD_TAG="${BRANCH#panel-}" ;;
+    *)
+        echo "error: current branch must be named panel-<tag> (found $BRANCH)" >&2
+        exit 1
+        ;;
+esac
+if [ -z "$OLD_TAG" ]; then
+    echo "error: current branch has no release tag in its name: $BRANCH" >&2
+    exit 1
+fi
+
+build_and_package() {
+    echo "Building zed..."
+    if ! "$ROOT/script/scm-panel/cargo" build -p zed --locked --features gpui_platform/runtime_shaders; then
+        echo "error: build failed" >&2
+        exit 1
+    fi
+    echo "Running the Source Control panel tests..."
+    if ! "$ROOT/script/scm-panel/cargo" test -p git_ui -p gpui_platform --locked --features gpui_platform/runtime_shaders --lib; then
+        echo "error: tests failed" >&2
+        exit 1
+    fi
+    echo "Packaging..."
+    if ! "$ROOT/script/scm-panel/package"; then
+        echo "error: packaging failed" >&2
+        exit 1
+    fi
+    if [ "$PUSH" -eq 1 ]; then
+        if ! FORK_URL="$(git remote get-url fork)"; then
+            echo "error: no git remote named fork" >&2
+            exit 1
+        fi
+        FORK_PATH="${FORK_URL%.git}"
+        case "$FORK_PATH" in
+            *github.com:*) FORK_PATH="${FORK_PATH#*github.com:}" ;;
+            *github.com/*) FORK_PATH="${FORK_PATH#*github.com/}" ;;
+            *) FORK_PATH="" ;;
+        esac
+        OWNER="${FORK_PATH%%/*}"
+        REPO="${FORK_PATH#*/}"
+        if [ -z "$FORK_PATH" ] || [ -z "$OWNER" ] || [ -z "$REPO" ] || [ "$OWNER" = "$REPO" ]; then
+            echo "error: cannot read owner/repo from fork URL: $FORK_URL" >&2
+            exit 1
+        fi
+        # The clone is shallow, so GitHub refuses the push unless the release
+        # commit already exists in the fork. A tag pointing at it is enough.
+        RELEASE_COMMIT="$(git rev-parse "refs/tags/$TAG^{commit}")"
+        echo "Creating tag $TAG in $OWNER/$REPO at $RELEASE_COMMIT..."
+        if ! TAG_RESULT="$(gh api "repos/$OWNER/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$RELEASE_COMMIT" 2>&1)"; then
+            case "$TAG_RESULT" in
+                *"already exists"*) ;;
+                *)
+                    echo "$TAG_RESULT" >&2
+                    echo "error: could not create tag $TAG in $OWNER/$REPO" >&2
+                    exit 1
+                    ;;
+            esac
+        fi
+        echo "Pushing $BRANCH to fork..."
+        if ! git push fork "$BRANCH"; then
+            echo "error: push failed" >&2
+            exit 1
+        fi
+    fi
+}
+
+if [ "$CONTINUE" -eq 1 ]; then
+    if git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null; then
+        echo "error: cherry-pick is still in progress; resolve the conflicts and run 'git cherry-pick --continue' first" >&2
+        exit 1
+    fi
+    build_and_package
+    exit 0
+fi
+
+if [ -n "$(git status --porcelain)" ]; then
+    echo "error: the working tree is not clean; commit the changes first" >&2
+    git status --short >&2
+    exit 1
+fi
+
+if ! git rev-parse -q --verify "refs/tags/$OLD_TAG" >/dev/null; then
+    echo "error: release tag $OLD_TAG (from branch $BRANCH) is missing; fetch the tag first" >&2
+    exit 1
+fi
+if ! git merge-base --is-ancestor "refs/tags/$OLD_TAG" HEAD; then
+    echo "error: $OLD_TAG is not an ancestor of $BRANCH" >&2
+    exit 1
+fi
+
+PANEL_COMMITS=()
+PANEL_COMMIT_COUNT=0
+while IFS= read -r commit; do
+    PANEL_COMMITS+=("$commit")
+    PANEL_COMMIT_COUNT=$((PANEL_COMMIT_COUNT + 1))
+done < <(git rev-list --reverse "$OLD_TAG..HEAD")
+if [ "$PANEL_COMMIT_COUNT" -eq 0 ]; then
+    echo "error: no panel commits after $OLD_TAG on $BRANCH" >&2
+    exit 1
+fi
+
+if [ "$EXPLICIT_TAG" -eq 0 ]; then
+    if ! TAG="$(git -c versionsort.suffix=-pre ls-remote --tags --refs --sort=-version:refname "$UPSTREAM_URL" 'refs/tags/v*' | /usr/bin/sed -n '1s#.*refs/tags/##p')"; then
+        echo "error: could not list release tags of $UPSTREAM_URL" >&2
+        exit 1
+    fi
+    if [ -z "$TAG" ]; then
+        echo "error: no v* release tag found on $UPSTREAM_URL" >&2
+        exit 1
+    fi
+fi
+
+if [ "$TAG" = "$OLD_TAG" ]; then
+    echo "error: branch $BRANCH is already on the newest release ($TAG); nothing to update" >&2
+    exit 1
+fi
+if git show-ref --verify --quiet "refs/heads/panel-$TAG"; then
+    echo "error: branch panel-$TAG already exists; check it out or delete it" >&2
+    exit 1
+fi
+
+SOURCE_REF="refs/tags/$TAG"
+if [ "$EXPLICIT_TAG" -eq 1 ]; then
+    if ! git ls-remote --exit-code --tags "$UPSTREAM_URL" "refs/tags/$TAG" >/dev/null 2>&1; then
+        SOURCE_REF="refs/heads/$TAG"
+    fi
+fi
+
+echo "Fetching $TAG from $UPSTREAM_URL..."
+if ! git fetch --no-tags --depth=1 "$UPSTREAM_URL" "+$SOURCE_REF:refs/tags/$TAG"; then
+    echo "error: could not fetch $TAG from $UPSTREAM_URL" >&2
+    exit 1
+fi
+
+OLD_BRANCH="$BRANCH"
+BRANCH="panel-$TAG"
+echo "Creating $BRANCH from $TAG..."
+git checkout -b "$BRANCH" "refs/tags/$TAG"
+
+echo "Cherry-picking $PANEL_COMMIT_COUNT panel commits..."
+if ! git cherry-pick "${PANEL_COMMITS[@]}"; then
+    echo "error: cherry-pick stopped on conflicts:" >&2
+    git diff --name-only --diff-filter=U >&2
+    echo "Resolve the conflicts, then:" >&2
+    echo "  git cherry-pick --continue" >&2
+    echo "  $UPDATE --continue" >&2
+    echo "Or go back with:" >&2
+    echo "  git cherry-pick --abort" >&2
+    echo "  git checkout $OLD_BRANCH" >&2
+    exit 1
+fi
+
+build_and_package
